@@ -5,7 +5,7 @@
 #ifndef BITCOIN_QT_RPCCONSOLE_H
 #define BITCOIN_QT_RPCCONSOLE_H
 
-#include <bitcoin-build-config.h> // IWYU pragma: keep
+#include <bitcoin-build-config.h>
 
 #include <qt/clientmodel.h>
 #include <qt/guiutil.h>
@@ -195,7 +195,7 @@ private:
 
     void updateWindowTitle();
 
-private Q_SLOTS:
+private Q_SLOTS: // NOLINT(readability-redundant-access-specifiers)
     void updateAlerts(const QString& warnings);
 };
 

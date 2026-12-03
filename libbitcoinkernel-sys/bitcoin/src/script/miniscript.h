@@ -19,8 +19,8 @@
 
 #include <algorithm>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -262,24 +262,24 @@ constexpr bool IsTapscript(MiniscriptContext ms_ctx)
         case MiniscriptContext::P2WSH: return false;
         case MiniscriptContext::TAPSCRIPT: return true;
     }
-    assert(false);
+    AssertUnreachable();
 }
 
 namespace internal {
 
 //! The maximum size of a witness item for a Miniscript under Tapscript context. (A BIP340 signature with a sighash type byte.)
-static constexpr uint32_t MAX_TAPMINISCRIPT_STACK_ELEM_SIZE{65};
+inline constexpr uint32_t MAX_TAPMINISCRIPT_STACK_ELEM_SIZE{65};
 
 //! version + nLockTime
-constexpr uint32_t TX_OVERHEAD{4 + 4};
+inline constexpr uint32_t TX_OVERHEAD{4 + 4};
 //! prevout + nSequence + scriptSig
-constexpr uint32_t TXIN_BYTES_NO_WITNESS{36 + 4 + 1};
+inline constexpr uint32_t TXIN_BYTES_NO_WITNESS{36 + 4 + 1};
 //! nValue + script len + OP_0 + pushdata 32.
-constexpr uint32_t P2WSH_TXOUT_BYTES{8 + 1 + 1 + 33};
+inline constexpr uint32_t P2WSH_TXOUT_BYTES{8 + 1 + 1 + 33};
 //! Data other than the witness in a transaction. Overhead + vin count + one vin + vout count + one vout + segwit marker
-constexpr uint32_t TX_BODY_LEEWAY_WEIGHT{(TX_OVERHEAD + GetSizeOfCompactSize(1) + TXIN_BYTES_NO_WITNESS + GetSizeOfCompactSize(1) + P2WSH_TXOUT_BYTES) * WITNESS_SCALE_FACTOR + 2};
+inline constexpr uint32_t TX_BODY_LEEWAY_WEIGHT{(TX_OVERHEAD + GetSizeOfCompactSize(1) + TXIN_BYTES_NO_WITNESS + GetSizeOfCompactSize(1) + P2WSH_TXOUT_BYTES) * WITNESS_SCALE_FACTOR + 2};
 //! Maximum possible stack size to spend a Taproot output (excluding the script itself).
-constexpr uint32_t MAX_TAPSCRIPT_SAT_SIZE{GetSizeOfCompactSize(MAX_STACK_SIZE) + (GetSizeOfCompactSize(MAX_TAPMINISCRIPT_STACK_ELEM_SIZE) + MAX_TAPMINISCRIPT_STACK_ELEM_SIZE) * MAX_STACK_SIZE + GetSizeOfCompactSize(TAPROOT_CONTROL_MAX_SIZE) + TAPROOT_CONTROL_MAX_SIZE};
+inline constexpr uint32_t MAX_TAPSCRIPT_SAT_SIZE{GetSizeOfCompactSize(MAX_STACK_SIZE) + (GetSizeOfCompactSize(MAX_TAPMINISCRIPT_STACK_ELEM_SIZE) + MAX_TAPMINISCRIPT_STACK_ELEM_SIZE) * MAX_STACK_SIZE + GetSizeOfCompactSize(TAPROOT_CONTROL_MAX_SIZE) + TAPROOT_CONTROL_MAX_SIZE};
 /** The maximum size of a script depending on the context. */
 constexpr uint32_t MaxScriptSize(MiniscriptContext ms_ctx)
 {
@@ -342,15 +342,15 @@ struct InputStack {
 };
 
 /** A stack consisting of a single zero-length element (interpreted as 0 by the script interpreter in numeric context). */
-static const auto ZERO = InputStack(std::vector<unsigned char>());
+inline const auto ZERO = InputStack(std::vector<unsigned char>());
 /** A stack consisting of a single malleable 32-byte 0x0000...0000 element (for dissatisfying hash challenges). */
-static const auto ZERO32 = InputStack(std::vector<unsigned char>(32, 0)).SetMalleable();
+inline const auto ZERO32 = InputStack(std::vector<unsigned char>(32, 0)).SetMalleable();
 /** A stack consisting of a single 0x01 element (interpreted as 1 by the script interpreted in numeric context). */
-static const auto ONE = InputStack(Vector((unsigned char)1));
+inline const auto ONE = InputStack(Vector((unsigned char)1));
 /** The empty stack. */
-static const auto EMPTY = InputStack();
+inline const auto EMPTY = InputStack();
 /** A stack representing the lack of any (dis)satisfactions. */
-static const auto INVALID = InputStack().SetAvailable(Availability::NO);
+inline const auto INVALID = InputStack().SetAvailable(Availability::NO);
 
 //! A pair of a satisfaction and a dissatisfaction InputStack.
 struct InputResult {
@@ -868,7 +868,7 @@ public:
                     return BuildScript(std::move(script), node.k, verify ? OP_EQUALVERIFY : OP_EQUAL);
                 }
             }
-            assert(false);
+            AssertUnreachable();
         };
         return TreeEval<CScript>(false, downfn, upfn);
     }
@@ -994,7 +994,7 @@ public:
                 }
                 default: break;
             }
-            assert(false);
+            AssertUnreachable();
         };
 
         return TreeEvalMaybe<std::string>(false, downfn, upfn);
@@ -1072,7 +1072,7 @@ private:
                 return {count, sats[k], sats[0]};
             }
         }
-        assert(false);
+        AssertUnreachable();
     }
 
     internal::StackSize CalcStackSize() const {
@@ -1187,7 +1187,7 @@ private:
                 };
             }
         }
-        assert(false);
+        AssertUnreachable();
     }
 
     internal::WitnessSize CalcWitnessSize() const {
@@ -1240,7 +1240,7 @@ private:
                 return {sats[k], sats[0]};
             }
         }
-        assert(false);
+        AssertUnreachable();
     }
 
     template<typename Ctx>
@@ -1441,15 +1441,14 @@ private:
                 case Fragment::JUST_0: return {EMPTY, INVALID};
                 case Fragment::JUST_1: return {INVALID, EMPTY};
             }
-            assert(false);
-            return {INVALID, INVALID};
+            AssertUnreachable();
         };
 
         auto tester = [&helper](const Node& node, std::span<InputResult> subres) -> InputResult {
             auto ret = helper(node, subres);
 
             // Do a consistency check between the satisfaction code and the type checker
-            // (the actual satisfaction code in ProduceInputHelper does not use GetType)
+            // (the actual satisfaction code in ProduceInput does not use GetType)
 
             // For 'z' nodes, available satisfactions/dissatisfactions must have stack size 0.
             if (node.GetType() << "z"_mst && ret.nsat.available != Availability::NO) CHECK_NONFATAL(ret.nsat.stack.size() == 0);
@@ -1702,7 +1701,7 @@ public:
     bool IsSane() const { return IsValidTopLevel() && IsSaneSubexpression() && NeedsSignature(); }
 
     //! Produce a witness for this script, if possible and given the information available in the context.
-    //! The non-malleable satisfaction is guaranteed to be valid if it exists, and ValidSatisfaction()
+    //! The non-malleable satisfaction is guaranteed to be valid if it exists, and ValidSatisfactions()
     //! is true. If IsSane() holds, this satisfaction is guaranteed to succeed in case the node's
     //! conditions are satisfied (private keys and hash preimages available, locktimes satisfied).
     template<typename Ctx>
@@ -1821,9 +1820,7 @@ std::optional<Key> ParseKey(const std::string& func, std::span<const char>& in, 
 }
 
 /** Parse a hex string fully contained within a fragment with the name given by 'func' */
-template<typename Ctx>
-std::optional<std::vector<unsigned char>> ParseHexStr(const std::string& func, std::span<const char>& in, const size_t expected_size,
-                                                                         const Ctx& ctx)
+inline std::optional<std::vector<unsigned char>> ParseHexStr(const std::string& func, std::span<const char>& in, const size_t expected_size)
 {
     std::span<const char> expr = script::Expr(in);
     if (!script::Func(func, expr)) return {};
@@ -1850,7 +1847,7 @@ void BuildBack(const MiniscriptContext script_ctx, Fragment nt, std::vector<Node
 /**
  * Parse a miniscript from its textual descriptor form.
  * This does not check whether the script is valid, let alone sane. The caller is expected to use
- * the `IsValidTopLevel()` and `IsSaneTopLevel()` to check for these properties on the node.
+ * the `IsValidTopLevel()` and `IsSane()` to check for these properties on the node.
  */
 template <typename Key, typename Ctx>
 inline std::optional<Node<Key>> Parse(std::span<const char> in, const Ctx& ctx)
@@ -2003,22 +2000,22 @@ inline std::optional<Node<Key>> Parse(std::span<const char> in, const Ctx& ctx)
                 constructed.emplace_back(internal::NoDupCheck{}, ctx.MsContext(), Fragment::PK_H, Vector(std::move(*key)));
                 script_size += 23;
             } else if (Const("sha256(", in, /*skip=*/false)) {
-                std::optional<std::vector<unsigned char>> hash = ParseHexStr("sha256", in, 32, ctx);
+                std::optional<std::vector<unsigned char>> hash = ParseHexStr("sha256", in, 32);
                 if (!hash) return {};
                 constructed.emplace_back(internal::NoDupCheck{}, ctx.MsContext(), Fragment::SHA256, std::move(*hash));
                 script_size += 38;
             } else if (Const("ripemd160(", in, /*skip=*/false)) {
-                std::optional<std::vector<unsigned char>> hash = ParseHexStr("ripemd160", in, 20, ctx);
+                std::optional<std::vector<unsigned char>> hash = ParseHexStr("ripemd160", in, 20);
                 if (!hash) return {};
                 constructed.emplace_back(internal::NoDupCheck{}, ctx.MsContext(), Fragment::RIPEMD160, std::move(*hash));
                 script_size += 26;
             } else if (Const("hash256(", in, /*skip=*/false)) {
-                std::optional<std::vector<unsigned char>> hash = ParseHexStr("hash256", in, 32, ctx);
+                std::optional<std::vector<unsigned char>> hash = ParseHexStr("hash256", in, 32);
                 if (!hash) return {};
                 constructed.emplace_back(internal::NoDupCheck{}, ctx.MsContext(), Fragment::HASH256, std::move(*hash));
                 script_size += 38;
             } else if (Const("hash160(", in, /*skip=*/false)) {
-                std::optional<std::vector<unsigned char>> hash = ParseHexStr("hash160", in, 20, ctx);
+                std::optional<std::vector<unsigned char>> hash = ParseHexStr("hash160", in, 20);
                 if (!hash) return {};
                 constructed.emplace_back(internal::NoDupCheck{}, ctx.MsContext(), Fragment::HASH160, std::move(*hash));
                 script_size += 26;

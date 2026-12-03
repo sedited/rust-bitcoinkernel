@@ -2,6 +2,8 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <script/script.h>
+
 #include <chainparams.h>
 #include <compressor.h>
 #include <core_io.h>
@@ -12,7 +14,6 @@
 #include <rpc/util.h>
 #include <script/descriptor.h>
 #include <script/interpreter.h>
-#include <script/script.h>
 #include <script/script_error.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
@@ -23,9 +24,9 @@
 #include <test/fuzz/util.h>
 #include <univalue.h>
 #include <util/chaintype.h>
+#include <util/check.h>
 
 #include <algorithm>
-#include <cassert>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -114,12 +115,13 @@ FUZZ_TARGET(script, .init = initialize_script)
         const auto flags_rand{fuzzed_data_provider.ConsumeIntegral<script_verify_flags::value_type>()};
         const auto flags = script_verify_flags::from_int(flags_rand) | SCRIPT_VERIFY_P2SH;
         {
-            CScriptWitness wit;
+            std::vector<std::vector<unsigned char>> stack;
+            stack.reserve(random_string_vector.size());
             for (const auto& s : random_string_vector) {
-                wit.stack.emplace_back(s.begin(), s.end());
+                stack.emplace_back(s.begin(), s.end());
             }
+            CScriptWitness wit{stack};
             (void)CountWitnessSigOps(script, *other_script, wit, flags);
-            wit.SetNull();
         }
     }
 

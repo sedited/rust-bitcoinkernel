@@ -162,6 +162,8 @@ bool Sock::Wait(std::chrono::milliseconds timeout, Event requested, Event* occur
 
 bool Sock::WaitMany(std::chrono::milliseconds timeout, EventsPerSock& events_per_sock) const
 {
+    timeout = std::min<std::chrono::milliseconds>(timeout, MAX_WAIT_TIMEOUT);
+
 #ifdef USE_POLL
     std::vector<pollfd> pfds;
     for (const auto& [sock, events] : events_per_sock) {
@@ -218,8 +220,16 @@ bool Sock::WaitMany(std::chrono::milliseconds timeout, EventsPerSock& events_per
         if (events.requested & SendEvent) {
             FD_SET(s, &send);
         }
-        FD_SET(s, &err);
-        socket_max = std::max(socket_max, s);
+        if (events.requested & ErrorEvent) {
+            // Windows reports a failed non-blocking connect() in the exception
+            // set and nowhere else. On an established connection the set also
+            // reports TCP urgent data, which recv() does not return, so
+            // Wait() could keep returning with nothing to read.
+            FD_SET(s, &err);
+        }
+        if (events.requested & (RecvEvent | SendEvent | ErrorEvent)) {
+            socket_max = std::max(socket_max, s);
+        }
     }
 
     timeval tv = MillisToTimeval(timeout);

@@ -5,7 +5,7 @@
 #ifndef BITCOIN_QT_NOTIFICATOR_H
 #define BITCOIN_QT_NOTIFICATOR_H
 
-#include <bitcoin-build-config.h> // IWYU pragma: keep
+#include <bitcoin-build-config.h>
 
 #include <QIcon>
 #include <QObject>
@@ -38,7 +38,7 @@ public:
         Critical        /**< An error occurred */
     };
 
-public Q_SLOTS:
+public Q_SLOTS: // NOLINT(readability-redundant-access-specifiers)
     /** Show notification message.
        @param[in] cls    general message class
        @param[in] title  title shown with message

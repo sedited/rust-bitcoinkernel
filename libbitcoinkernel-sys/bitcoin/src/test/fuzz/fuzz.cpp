@@ -33,6 +33,13 @@
 #include <utility>
 #include <vector>
 
+#if defined(__has_feature)
+#    if __has_feature(memory_sanitizer)
+#        include <sanitizer/msan_interface.h>
+#        define FUZZ_MSAN 1
+#    endif
+#endif
+
 #if defined(PROVIDE_FUZZ_MAIN_FUNCTION) && defined(__AFL_FUZZ_INIT)
 __AFL_FUZZ_INIT();
 #endif
@@ -100,7 +107,7 @@ static void initialize()
     SeedRandomStateForTest(SeedRand::ZEROS);
 
     // Set time to the genesis block timestamp for deterministic initialization.
-    SetMockTime(1231006505);
+    SetMockTime(1231006505s);
 
     // Terminate immediately if a fuzzing harness ever tries to create a socket.
     // Individual tests can override this by pointing CreateSock to a mocked alternative.
@@ -218,6 +225,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
 // This function is used by libFuzzer
 extern "C" int LLVMFuzzerInitialize(int* argc, char*** argv)
 {
+#ifdef FUZZ_MSAN
+    // libFuzzer's main() is not MSan-instrumented, which causes false
+    // positives. See https://github.com/google/oss-fuzz/pull/16707.
+    __msan_unpoison(argc, sizeof(*argc));
+    __msan_unpoison(argv, sizeof(*argv));
+    __msan_unpoison(*argv, (static_cast<size_t>(*argc) + 1) * sizeof(char*));
+    for (int i = 0; i < *argc; ++i) {
+        __msan_unpoison_string((*argv)[i]);
+    }
+#endif
     SetArgs(*argc, *argv);
     initialize();
     return 0;
@@ -231,7 +248,7 @@ int main(int argc, char** argv)
     // Enable AFL persistent mode. Requires compilation using afl-clang-fast++.
     // See fuzzing.md for details.
     const uint8_t* buffer = __AFL_FUZZ_TESTCASE_BUF;
-    while (__AFL_LOOP(100000)) {
+    while (__AFL_LOOP(100'000)) {
         size_t buffer_len = __AFL_FUZZ_TESTCASE_LEN;
         test_one_input({buffer, buffer_len});
     }

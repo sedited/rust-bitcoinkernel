@@ -53,7 +53,7 @@ public:
     // Only used for testing-purposes
     wallet::CCoinControl* getCoinControl() { return m_coin_control.get(); }
 
-public Q_SLOTS:
+public Q_SLOTS: // NOLINT(readability-redundant-access-specifiers)
     void clear();
     void reject() override;
     void accept() override;
@@ -83,19 +83,19 @@ private:
     void minimizeFeeSection(bool fMinimize);
     // Format confirmation message
     bool PrepareSendText(QString& question_string, QString& informative_text, QString& detailed_text);
-    /* Sign PSBT using external signer.
+    /** Sign PSBT using external signer.
      *
      * @param[in,out] psbtx the PSBT to sign
-     * @param[in,out] mtx needed to attempt to finalize
-     * @param[in,out] complete whether the PSBT is complete (a successfully signed multisig transaction may not be complete)
+     * @param[out] mtx needed to attempt to finalize
+     * @param[out] complete whether the PSBT is complete (a successfully signed multisig transaction may not be complete)
      *
      * @returns false if any failure occurred, which may include the user rejection of a transaction on the device.
      */
-    bool signWithExternalSigner(PartiallySignedTransaction& psbt, CMutableTransaction& mtx, bool& complete);
+    bool signWithExternalSigner(PartiallySignedTransaction& psbtx, CMutableTransaction& mtx, bool& complete);
     void updateFeeMinimizedLabel();
     void updateCoinControlState();
 
-private Q_SLOTS:
+private Q_SLOTS: // NOLINT(readability-redundant-access-specifiers)
     void sendButtonClicked(bool checked);
     void on_buttonChooseFee_clicked();
     void on_buttonMinimizeFee_clicked();
@@ -143,7 +143,7 @@ private Q_SLOTS:
     void countDown();
     void updateButtons();
 
-private:
+private: // NOLINT(readability-redundant-access-specifiers)
     QAbstractButton *yesButton;
     QAbstractButton *m_psbt_button;
     QTimer countDownTimer;

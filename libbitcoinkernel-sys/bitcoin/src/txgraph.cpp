@@ -19,6 +19,7 @@
 #include <span>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -712,8 +713,7 @@ public:
         if (tx_count >= GenericClusterImpl::MIN_INTENDED_TX_COUNT && tx_count <= GenericClusterImpl::MAX_TX_COUNT) {
             return CreateEmptyGenericCluster();
         }
-        assert(false);
-        return {};
+        AssertUnreachable();
     }
 
     // Functions for handling Refs.
@@ -1006,8 +1006,7 @@ int GenericClusterImpl::GetLevel(const TxGraphImpl& graph) const noexcept
     }
     // Given that we started with an Entry that occurs in this Cluster, one of its Locators must
     // point back to it.
-    assert(false);
-    return -1;
+    AssertUnreachable();
 }
 
 int SingletonClusterImpl::GetLevel(const TxGraphImpl& graph) const noexcept
@@ -1023,8 +1022,7 @@ int SingletonClusterImpl::GetLevel(const TxGraphImpl& graph) const noexcept
     }
     // Given that we started with an Entry that occurs in this Cluster, one of its Locators must
     // point back to it.
-    assert(false);
-    return -1;
+    AssertUnreachable();
 }
 
 void TxGraphImpl::ClearLocator(int level, GraphIndex idx, bool oversized_tx) noexcept
@@ -1288,9 +1286,7 @@ void GenericClusterImpl::ApplyRemovals(TxGraphImpl& graph, int level, std::span<
     m_mapping.resize(m_depgraph.PositionRange());
 
     // Filter removed transactions out of m_linearization.
-    m_linearization.erase(std::remove_if(m_linearization.begin(), m_linearization.end(),
-                                         [&](auto pos) { return todo[pos]; }),
-                          m_linearization.end());
+    std::erase_if(m_linearization, [&](auto pos) { return todo[pos]; });
 
     Compact();
     graph.GetClusterSet(level).m_cluster_usage += TotalMemoryUsage();
@@ -1642,7 +1638,7 @@ ClusterSetIndex TxGraphImpl::InsertCluster(int level, std::unique_ptr<Cluster>&&
     // The passed-in Cluster must not currently be in the TxGraphImpl.
     Assume(cluster->m_quality == QualityLevel::NONE);
 
-    // Append it at the end of the relevant TxGraphImpl::m_cluster.
+    // Append it at the end of the relevant TxGraphImpl::ClusterSet::m_clusters.
     auto& clusterset = GetClusterSet(level);
     auto& quality_clusters = clusterset.m_clusters[int(quality)];
     ClusterSetIndex ret = quality_clusters.size();
@@ -2200,8 +2196,7 @@ std::pair<uint64_t, bool> SingletonClusterImpl::Relinearize(TxGraphImpl& graph, 
 {
     // All singletons are optimal, oversized, or need splitting. Each of these precludes
     // Relinearize from being called.
-    assert(false);
-    return {0, false};
+    AssertUnreachable();
 }
 
 void TxGraphImpl::MakeAcceptable(Cluster& cluster, int level) noexcept
@@ -2710,9 +2705,9 @@ void TxGraphImpl::CommitStaging() noexcept
     m_main_clusterset.m_deps_to_add = std::move(m_staging_clusterset->m_deps_to_add);
     m_main_clusterset.m_to_remove = std::move(m_staging_clusterset->m_to_remove);
     m_main_clusterset.m_group_data = std::move(m_staging_clusterset->m_group_data);
-    m_main_clusterset.m_oversized = std::move(m_staging_clusterset->m_oversized);
-    m_main_clusterset.m_txcount = std::move(m_staging_clusterset->m_txcount);
-    m_main_clusterset.m_txcount_oversized = std::move(m_staging_clusterset->m_txcount_oversized);
+    m_main_clusterset.m_oversized = m_staging_clusterset->m_oversized;
+    m_main_clusterset.m_txcount = m_staging_clusterset->m_txcount;
+    m_main_clusterset.m_txcount_oversized = m_staging_clusterset->m_txcount_oversized;
     // Delete the old staging graph, after all its information was moved to main.
     m_staging_clusterset.reset();
     Compact();
@@ -2962,7 +2957,7 @@ void TxGraphImpl::SanityCheck() const
             assert(entry.m_locator[0].IsPresent());
             expected_chunkindex.insert(idx);
         }
-        // Verify the Entry m_locators.
+        // Verify the Entry m_locator.
         bool was_present{false}, was_removed{false};
         for (int level = 0; level < MAX_LEVELS; ++level) {
             const auto& locator = entry.m_locator[level];
@@ -3425,7 +3420,7 @@ std::vector<TxGraph::Ref*> TxGraphImpl::Trim() noexcept
         // Sort deps_by_child by child transaction GraphIndex. The order will not be changed
         // anymore after this.
         std::ranges::sort(deps_by_child, [](auto& a, auto& b) noexcept { return a.second < b.second; });
-        // Fill m_parents_count and m_parents_offset in trim_data, as well as m_deps_left, and
+        // Fill m_parent_count and m_parent_offset in trim_data, as well as m_deps_left, and
         // initially populate trim_heap. Because of the sort above, all dependencies involving the
         // same child are grouped together, so a single linear scan suffices.
         auto deps_it = deps_by_child.begin();
