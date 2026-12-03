@@ -32,17 +32,12 @@ struct TxPackageTest : TestChain100Setup {
 inline CTransactionRef create_placeholder_tx(size_t num_inputs, size_t num_outputs)
 {
     CMutableTransaction mtx = CMutableTransaction();
-    mtx.vin.resize(num_inputs);
-    mtx.vout.resize(num_outputs);
     auto random_script = CScript() << ToByteVector(m_rng.rand256()) << ToByteVector(m_rng.rand256());
     for (size_t i{0}; i < num_inputs; ++i) {
-        mtx.vin[i].prevout.hash = Txid::FromUint256(m_rng.rand256());
-        mtx.vin[i].prevout.n = 0;
-        mtx.vin[i].scriptSig = random_script;
+        mtx.vin.emplace_back(COutPoint{Txid::FromUint256(m_rng.rand256()), 0}, random_script);
     }
     for (size_t o{0}; o < num_outputs; ++o) {
-        mtx.vout[o].nValue = 1 * CENT;
-        mtx.vout[o].scriptPubKey = random_script;
+        mtx.vout.emplace_back(1 * CENT, random_script);
     }
     return MakeTransactionRef(mtx);
 }
@@ -424,8 +419,7 @@ BOOST_AUTO_TEST_CASE(package_submission_tests)
     // Parent and child package where transactions are invalid for reasons other than fee and
     // missing inputs, so the package validation isn't expected to happen.
     {
-        CScriptWitness bad_witness;
-        bad_witness.stack.emplace_back(1);
+        CScriptWitness bad_witness{{std::vector<unsigned char>(1)}};
         CMutableTransaction mtx_parent_invalid{mtx_parent};
         mtx_parent_invalid.vin[0].scriptWitness = bad_witness;
         CTransactionRef tx_parent_invalid = MakeTransactionRef(mtx_parent_invalid);
@@ -649,26 +643,21 @@ BOOST_AUTO_TEST_CASE(package_witness_swap_tests)
     CTransactionRef ptx_parent = MakeTransactionRef(mtx_parent);
 
     // Make two children with the same txid but different witnesses.
-    CScriptWitness witness1;
-    witness1.stack.emplace_back(1);
-    witness1.stack.emplace_back(witnessScript.begin(), witnessScript.end());
+    CScriptWitness witness1{{std::vector<unsigned char>(1), ToByteVector(witnessScript)}};
 
-    CScriptWitness witness2(witness1);
-    witness2.stack.emplace_back(2);
-    witness2.stack.emplace_back(witnessScript.begin(), witnessScript.end());
+    CScriptWitness witness2{{std::vector<unsigned char>(1), ToByteVector(witnessScript), std::vector<unsigned char>(2), ToByteVector(witnessScript)}};
 
     CKey child_key = GenerateRandomKey();
     CScript child_locking_script = GetScriptForDestination(WitnessV0KeyHash(child_key.GetPubKey()));
     CMutableTransaction mtx_child1;
     mtx_child1.version = 1;
-    mtx_child1.vin.resize(1);
-    mtx_child1.vin[0].prevout.hash = ptx_parent->GetHash();
-    mtx_child1.vin[0].prevout.n = 0;
-    mtx_child1.vin[0].scriptSig = CScript();
+    mtx_child1.vin = {
+        CTxIn{COutPoint{ptx_parent->GetHash(), 0}},
+    };
     mtx_child1.vin[0].scriptWitness = witness1;
-    mtx_child1.vout.resize(1);
-    mtx_child1.vout[0].nValue = CAmount(48 * COIN);
-    mtx_child1.vout[0].scriptPubKey = child_locking_script;
+    mtx_child1.vout = {
+        CTxOut{48 * COIN, child_locking_script},
+    };
 
     CMutableTransaction mtx_child2{mtx_child1};
     mtx_child2.vin[0].scriptWitness = witness2;
@@ -759,8 +748,7 @@ BOOST_AUTO_TEST_CASE(package_witness_swap_tests)
     // Give all the parents anyone-can-spend scripts so we don't have to deal with signing the child.
     CScript acs_script = CScript() << OP_TRUE;
     CScript acs_spk = GetScriptForDestination(WitnessV0ScriptHash(acs_script));
-    CScriptWitness acs_witness;
-    acs_witness.stack.emplace_back(acs_script.begin(), acs_script.end());
+    CScriptWitness acs_witness{{ToByteVector(acs_script)}};
 
     // parent1 will already be in the mempool
     auto mtx_parent1 = CreateValidMempoolTransaction(/*input_transaction=*/m_coinbase_txns[1], /*input_vout=*/0,
@@ -773,12 +761,8 @@ BOOST_AUTO_TEST_CASE(package_witness_swap_tests)
     // parent2 will have a same-txid-different-witness tx already in the mempool
     CScript grandparent2_script = CScript() << OP_DROP << OP_TRUE;
     CScript grandparent2_spk = GetScriptForDestination(WitnessV0ScriptHash(grandparent2_script));
-    CScriptWitness parent2_witness1;
-    parent2_witness1.stack.emplace_back(1);
-    parent2_witness1.stack.emplace_back(grandparent2_script.begin(), grandparent2_script.end());
-    CScriptWitness parent2_witness2;
-    parent2_witness2.stack.emplace_back(2);
-    parent2_witness2.stack.emplace_back(grandparent2_script.begin(), grandparent2_script.end());
+    CScriptWitness parent2_witness1{{std::vector<unsigned char>(1), ToByteVector(grandparent2_script)}};
+    CScriptWitness parent2_witness2{{std::vector<unsigned char>(2), ToByteVector(grandparent2_script)}};
 
     // Create grandparent2 creating an output with multiple spending paths. Submit to mempool.
     auto mtx_grandparent2 = CreateValidMempoolTransaction(/*input_transaction=*/m_coinbase_txns[2], /*input_vout=*/0,
@@ -789,14 +773,13 @@ BOOST_AUTO_TEST_CASE(package_witness_swap_tests)
 
     CMutableTransaction mtx_parent2_v1;
     mtx_parent2_v1.version = 1;
-    mtx_parent2_v1.vin.resize(1);
-    mtx_parent2_v1.vin[0].prevout.hash = ptx_grandparent2->GetHash();
-    mtx_parent2_v1.vin[0].prevout.n = 0;
-    mtx_parent2_v1.vin[0].scriptSig = CScript();
+    mtx_parent2_v1.vin = {
+        CTxIn{COutPoint{ptx_grandparent2->GetHash(), 0}},
+    };
     mtx_parent2_v1.vin[0].scriptWitness = parent2_witness1;
-    mtx_parent2_v1.vout.resize(1);
-    mtx_parent2_v1.vout[0].nValue = CAmount(48 * COIN);
-    mtx_parent2_v1.vout[0].scriptPubKey = acs_spk;
+    mtx_parent2_v1.vout = {
+        CTxOut{48 * COIN, acs_spk},
+    };
 
     CMutableTransaction mtx_parent2_v2{mtx_parent2_v1};
     mtx_parent2_v2.vin[0].scriptWitness = parent2_witness2;
@@ -1161,7 +1144,8 @@ BOOST_AUTO_TEST_CASE(package_rbf_tests)
             child_key, child_spk, coinbase_value - 199 - 1300, /*submit=*/false));
 
         // In all packages, the parents conflict with each other
-        BOOST_CHECK(tx_parent_1->GetHash() != tx_parent_2->GetHash() && tx_parent_2->GetHash() != tx_parent_3->GetHash());
+        BOOST_CHECK(tx_parent_1->GetHash() != tx_parent_2->GetHash());
+        BOOST_CHECK(tx_parent_2->GetHash() != tx_parent_3->GetHash());
 
         // 1 parent paying 200sat, 1 child paying 200sat.
         Package package1{tx_parent_1, tx_child_1};

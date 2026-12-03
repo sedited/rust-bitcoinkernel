@@ -2,16 +2,20 @@
 # Copyright (c) 2014-present The Bitcoin Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Linux, macOS, and BSD network utilities.
+"""Linux, macOS, BSD and illumos network utilities.
 
 Roughly based on https://web.archive.org/web/20190424172231/http://voorloopnul.com/blog/a-python-netstat-in-less-than-100-lines-of-code/ by Ricardo Pascal
 """
 
+import http.client
+import ipaddress
 import sys
 import socket
 import struct
 import array
 import os
+import unittest
+from unittest.mock import Mock, patch
 
 # Easily unreachable address. Attempts to connect to it will stay within the machine.
 # Used to avoid non-loopback traffic or DNS queries.
@@ -33,6 +37,15 @@ STATE_LISTEN = '0A'
 ADDRMAN_NEW_BUCKET_COUNT = 1 << 10
 ADDRMAN_TRIED_BUCKET_COUNT = 1 << 8
 ADDRMAN_BUCKET_SIZE = 1 << 6
+
+# When a test expects a server disconnection, any of these errors are
+# acceptable. The specific event is determined by race condition and platform OS.
+NETWORK_ERRORS = (
+    BrokenPipeError,                 # write to a closed socket/pipe
+    ConnectionResetError,            # connection forcibly closed by peer
+    ConnectionAbortedError,          # connection aborted locally or by network stack
+    http.client.ResponseNotReady,    # server response not ready or connection out of sync
+)
 
 def get_socket_inodes(pid):
     '''
@@ -95,11 +108,13 @@ def get_bind_addrs(pid):
             if conn[3] == STATE_LISTEN and conn[4] in inodes:
                 bind_addrs.append(conn[1])
         return bind_addrs
-    elif sys.platform.startswith(("darwin", "freebsd", "netbsd", "openbsd")):
+    # OpenBSD is not included, as it does not ship the lsof utility.
+    elif sys.platform.startswith(("darwin", "freebsd", "netbsd", "sunos5")):
         import re
         import subprocess
         output = subprocess.check_output(["lsof",
-            *(["-Di"] if sys.platform.startswith("freebsd") else []), # Ignore device cache to avoid stderr warnings.
+            *(["-Di"] if sys.platform.startswith(("freebsd", "netbsd", "sunos5")) else []), # Ignore device cache to avoid stderr warnings.
+            *(["-w"] if sys.platform.startswith("netbsd") else []), # Ignore point release mismatch warnings.
             "-nP",          # Keep hosts and ports numeric.
             "-a",           # Require all filters to match.
             "-p", str(pid), # Limit results to the target pid.
@@ -141,14 +156,14 @@ def all_interfaces():
         return [(namestr[i:i+16].split(b'\0', 1)[0],
                  socket.inet_ntoa(namestr[i+20:i+24]))
                 for i in range(0, outbytes, struct_size)]
-    elif sys.platform.startswith(("darwin", "freebsd", "netbsd", "openbsd")):
+    elif sys.platform.startswith(("darwin", "freebsd", "netbsd", "openbsd", "sunos5")):
         import re
         import subprocess
         output = subprocess.check_output(["ifconfig", "-au"], text=True)
         return [
             (m["iface"].encode(), ip)
             for m in re.finditer(r"(?m)^(?P<iface>\S+):(?P<block>[^\n]*(?:\n[ \t]+[^\n]*)*)", output)
-            for ip in re.findall(r"inet (\S+)", m["block"])
+            for ip in re.findall(r"inet ([^\s/]+)", m["block"])
         ]
     else:
         raise NotImplementedError(f"all_interfaces is not supported on {sys.platform}")
@@ -157,30 +172,8 @@ def addr_to_hex(addr):
     '''
     Convert string IPv4 or IPv6 address to binary address as returned by
     get_bind_addrs.
-    Very naive implementation that certainly doesn't work for all IPv6 variants.
     '''
-    if '.' in addr: # IPv4
-        addr = [int(x) for x in addr.split('.')]
-    elif ':' in addr: # IPv6
-        sub = [[], []] # prefix, suffix
-        x = 0
-        addr = addr.split(':')
-        for i,comp in enumerate(addr):
-            if comp == '':
-                if i == 0 or i == (len(addr)-1): # skip empty component at beginning or end
-                    continue
-                x += 1 # :: skips to suffix
-                assert x < 2
-            else: # two bytes per component
-                val = int(comp, 16)
-                sub[x].append(val >> 8)
-                sub[x].append(val & 0xff)
-        nullbytes = 16 - len(sub[0]) - len(sub[1])
-        assert (x == 0 and nullbytes == 0) or (x == 1 and nullbytes > 0)
-        addr = sub[0] + ([0] * nullbytes) + sub[1]
-    else:
-        raise ValueError('Could not parse address %s' % addr)
-    return bytearray(addr).hex()
+    return ipaddress.ip_address(addr).packed.hex()
 
 def test_ipv6_local():
     '''
@@ -245,15 +238,16 @@ def format_sock(sock, *, local):
 
 
 def set_ephemeral_port_range(sock):
-    '''On FreeBSD, set socket to use the high ephemeral port range (49152-65535).
+    '''On FreeBSD and OpenBSD, set socket to use the high ephemeral port range (49152-65535).
 
-    FreeBSD's default ephemeral port range (10000-65535) overlaps with the test
-    framework's static port range starting at TEST_RUNNER_PORT_MIN (default=11000).
-    Using IP_PORTRANGE_HIGH avoids this overlap when binding to port 0 for dynamic
-    port allocation.
+    The default ephemeral port ranges on FreeBSD (10000-65535) and
+    OpenBSD (1024-49151) overlap with the test framework's static port
+    range starting at TEST_RUNNER_PORT_MIN (default=11000).
+    Using IP_PORTRANGE_HIGH avoids this overlap when binding to port 0 or
+    connecting without an explicit source port.
     '''
-    if sys.platform.startswith('freebsd'):
-        # Constants from FreeBSD's netinet/in.h and netinet6/in6.h
+    if sys.platform.startswith(("freebsd", "openbsd")):
+        # Constants from FreeBSD/OpenBSD's netinet/in.h and netinet6/in6.h
         IP_PORTRANGE = 19
         IPV6_PORTRANGE = 14
         IP_PORTRANGE_HIGH = 1  # Same value for both IPv4 and IPv6
@@ -261,3 +255,53 @@ def set_ephemeral_port_range(sock):
             sock.setsockopt(socket.IPPROTO_IPV6, IPV6_PORTRANGE, IP_PORTRANGE_HIGH)
         else:
             sock.setsockopt(socket.IPPROTO_IP, IP_PORTRANGE, IP_PORTRANGE_HIGH)
+
+
+def _create_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+    """Like socket.create_connection(), but keep BSD source ports out of the test range."""
+    host, port = address
+    last_error = None
+    for family, socktype, proto, _, sockaddr in socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM):
+        sock = None
+        try:
+            sock = socket.socket(family, socktype, proto)
+            set_ephemeral_port_range(sock)
+            if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                sock.settimeout(timeout)
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(sockaddr)
+            return sock
+        except OSError as e:
+            last_error = e
+            if sock is not None:
+                sock.close()
+    if last_error is not None:
+        raise last_error
+    raise OSError("getaddrinfo returns an empty list")
+
+
+class HTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _create_connection
+
+
+class TestHTTPConnection(unittest.TestCase):
+    def test_bsd_port_range_before_connect(self):
+        for platform in ("freebsd15", "openbsd7"):
+            for family, sockaddr, option in (
+                (socket.AF_INET, ("127.0.0.1", 16072), (socket.IPPROTO_IP, 19, 1)),
+                (socket.AF_INET6, ("::1", 16072, 0, 0), (socket.IPPROTO_IPV6, 14, 1)),
+            ):
+                with self.subTest(platform=platform, family=family):
+                    sock = Mock(family=family)
+                    # The option must be set before the kernel picks a source port.
+                    sock.connect.side_effect = lambda _: sock.setsockopt.assert_any_call(*option)
+                    with patch.object(sys, "platform", platform), \
+                         patch.object(socket, "getaddrinfo", return_value=[(family, socket.SOCK_STREAM, 0, "", sockaddr)]), \
+                         patch.object(socket, "socket", return_value=sock):
+                        conn = HTTPConnection("localhost", 16072, timeout=3)
+                        conn.connect()
+                    sock.connect.assert_called_once_with(sockaddr)
+                    sock.settimeout.assert_called_once_with(3)

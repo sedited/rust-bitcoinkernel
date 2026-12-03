@@ -27,12 +27,13 @@
 #include <mp/type-struct.h>
 #include <mp/type-threadmap.h>
 #include <mp/type-vector.h>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
 namespace ipc {
 namespace capnp {
-//! Construct a ParamStream wrapping a data stream with serialization parameters
+//! Construct a ParamsStream wrapping a data stream with serialization parameters
 //! needed to pass transaction objects between bitcoin processes.
 //! In the future, more params may be added here to serialize other objects that
 //! require serialization parameters. Params should just be chosen to serialize
@@ -123,7 +124,9 @@ decltype(auto) CustomReadField(TypeList<UniValue>, Priority<1>, InvokeContext& i
 {
     return read_dest.update([&](auto& value) {
         auto data = input.get();
-        value.read(std::string_view{data.begin(), data.size()});
+        if (!value.read(std::string_view{data.begin(), data.size()})) {
+            throw std::runtime_error{"invalid JSON received over IPC"};
+        }
     });
 }
 

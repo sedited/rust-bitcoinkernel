@@ -80,6 +80,14 @@ T& SpanPopBack(std::span<T>& span)
     return back;
 }
 
+/** Whether two spans refer to the same range of memory: the same start and the same number of
+ *  elements. Spans with equal contents in different places are not the same. */
+template <typename T>
+constexpr bool SameSpan(std::span<T> a, std::span<T> b) noexcept
+{
+    return a.data() == b.data() && a.size() == b.size();
+}
+
 template <typename V>
 auto MakeByteSpan(const V& v) noexcept
 {
@@ -109,6 +117,5 @@ template <typename T, size_t N> constexpr auto UCharSpanCast(std::span<T, N> s) 
 
 /** Like the std::span constructor, but for (const) unsigned char member types only. Only works for (un)signed char containers. */
 template <typename V> constexpr auto MakeUCharSpan(const V& v) -> decltype(UCharSpanCast(std::span{v})) { return UCharSpanCast(std::span{v}); }
-template <typename V> constexpr auto MakeWritableUCharSpan(V&& v) -> decltype(UCharSpanCast(std::span{std::forward<V>(v)})) { return UCharSpanCast(std::span{std::forward<V>(v)}); }
 
 #endif // BITCOIN_SPAN_H

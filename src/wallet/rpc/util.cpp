@@ -30,6 +30,16 @@ bool GetAvoidReuseFlag(const CWallet& wallet, const UniValue& param) {
     return avoid_reuse;
 }
 
+void CheckDeprecatedWatchonlyOption(const CWallet& wallet, const UniValue& options, const std::string& option_name)
+{
+    if (!options.exists(option_name)) return;
+    if (wallet.chain().rpcEnableDeprecated("watchonly")) return;
+    throw JSONRPCError(
+        RPC_METHOD_DEPRECATED,
+        "DEPRECATION WARNING: The `" + option_name + "` option, passed as a named argument or in the options object, is no longer used and will be removed in the next release. "
+        "To continue passing this deprecated no-op option, start the RPC server with `-deprecatedrpc=watchonly`.");
+}
+
 std::string EnsureUniqueWalletName(const JSONRPCRequest& request, std::optional<std::string_view> wallet_name)
 {
     if (auto endpoint_wallet{GetWalletNameFromJSONRPCRequest(request)}) {
@@ -150,6 +160,18 @@ void HandleWalletError(const std::shared_ptr<CWallet>& wallet, DatabaseStatus& s
                 break;
         }
         throw JSONRPCError(code, error.original);
+    }
+}
+
+RPCErrorCode HandleWalletErrorCode(const WalletErrorCode code)
+{
+    switch(code) {
+        case WalletErrorCode::UnlockNeeded: return RPC_WALLET_UNLOCK_NEEDED;
+        case WalletErrorCode::PassphraseIncorrect: return RPC_WALLET_PASSPHRASE_INCORRECT;
+        case WalletErrorCode::InvalidDescriptor: return RPC_INVALID_ADDRESS_OR_KEY;
+        case WalletErrorCode::InvalidParameter: return RPC_INVALID_PARAMETER;
+        case WalletErrorCode::MiscError: return RPC_MISC_ERROR;
+        default: return RPC_WALLET_ERROR;
     }
 }
 

@@ -19,11 +19,13 @@
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
 #include <test/fuzz/util/mempool.h>
+#include <test/fuzz/util/reachability.h>
 #include <test/util/mining.h>
 #include <test/util/random.h>
 #include <test/util/script.h>
 #include <test/util/setup_common.h>
 #include <test/util/txmempool.h>
+#include <test/util/validation.h>
 #include <txmempool.h>
 #include <util/check.h>
 #include <util/hasher.h>
@@ -52,6 +54,8 @@ namespace {
 
 const TestingSetup* g_setup;
 std::vector<COutPoint> g_outpoints_coinbase_init_mature;
+constexpr ReachabilityGoal EPHEMERAL_PACKAGE_EVAL_PROCESSES_VALID_PACKAGE{"ephemeral_package_eval processes a valid package"};
+constexpr ReachabilityGoal TX_PACKAGE_EVAL_PROCESSES_VALID_PACKAGE{"tx_package_eval processes a valid package"};
 
 struct MockedTxPool : public CTxMemPool {
     void RollingFeeUpdate() EXCLUSIVE_LOCKS_REQUIRED(!cs)
@@ -78,6 +82,18 @@ void initialize_tx_pool()
         }
     }
     g_setup->m_node.validation_signals->SyncWithValidationInterfaceQueue();
+}
+
+void initialize_ephemeral_package_eval()
+{
+    RegisterReachabilityGoal(EPHEMERAL_PACKAGE_EVAL_PROCESSES_VALID_PACKAGE);
+    initialize_tx_pool();
+}
+
+void initialize_tx_package_eval()
+{
+    RegisterReachabilityGoal(TX_PACKAGE_EVAL_PROCESSES_VALID_PACKAGE);
+    initialize_tx_pool();
 }
 
 struct OutpointsUpdater final : public CValidationInterface {
@@ -212,12 +228,14 @@ std::optional<COutPoint> GetChildEvictingPrevout(const CTxMemPool& tx_pool)
     return std::nullopt;
 }
 
-FUZZ_TARGET(ephemeral_package_eval, .init = initialize_tx_pool)
+FUZZ_TARGET(ephemeral_package_eval, .init = initialize_ephemeral_package_eval)
 {
     SeedRandomStateForTest(SeedRand::ZEROS);
     FuzzedDataProvider fuzzed_data_provider(buffer.data(), buffer.size());
     const auto& node = g_setup->m_node;
     auto& chainstate{static_cast<DummyChainState&>(node.chainman->ActiveChainstate())};
+    auto& chainman{static_cast<TestChainstateManager&>(*node.chainman)};
+    chainman.DisableNextWrite();
 
     MockTime(fuzzed_data_provider, chainstate);
 
@@ -236,6 +254,8 @@ FUZZ_TARGET(ephemeral_package_eval, .init = initialize_tx_pool)
     MockedTxPool& tx_pool = *static_cast<MockedTxPool*>(tx_pool_.get());
 
     chainstate.SetMempool(&tx_pool);
+
+    bool valid_package{false};
 
     LIMITED_WHILE (fuzzed_data_provider.remaining_bytes() > 0, 300) {
         Assert(!mempool_outpoints.empty());
@@ -288,7 +308,7 @@ FUZZ_TARGET(ephemeral_package_eval, .init = initialize_tx_pool)
                     // Create input
                     CTxIn in;
                     in.prevout = outpoint;
-                    in.scriptWitness.stack = P2WSH_EMPTY_TRUE_STACK;
+                    in.scriptWitness = CScriptWitness{P2WSH_EMPTY_TRUE_STACK};
 
                     tx_mut.vin.push_back(in);
                 }
@@ -343,6 +363,7 @@ FUZZ_TARGET(ephemeral_package_eval, .init = initialize_tx_pool)
 
         const auto result_package = WITH_LOCK(::cs_main,
                                     return ProcessNewPackage(chainstate, tx_pool, txs, /*test_accept=*/single_submit, /*client_maxfeerate=*/{}));
+        valid_package |= result_package.m_state.IsValid();
 
         const auto res = WITH_LOCK(::cs_main, return AcceptToMemoryPool(chainstate, txs.back(), GetTime(),
                                    /*bypass_limits=*/false, /*test_accept=*/!single_submit));
@@ -363,15 +384,18 @@ FUZZ_TARGET(ephemeral_package_eval, .init = initialize_tx_pool)
     node.validation_signals->UnregisterSharedValidationInterface(outpoints_updater);
 
     WITH_LOCK(::cs_main, tx_pool.check(chainstate.CoinsTip(), chainstate.m_chain.Height() + 1));
+    ObserveReachabilityGoal(valid_package, EPHEMERAL_PACKAGE_EVAL_PROCESSES_VALID_PACKAGE);
 }
 
 
-FUZZ_TARGET(tx_package_eval, .init = initialize_tx_pool)
+FUZZ_TARGET(tx_package_eval, .init = initialize_tx_package_eval)
 {
     SeedRandomStateForTest(SeedRand::ZEROS);
     FuzzedDataProvider fuzzed_data_provider(buffer.data(), buffer.size());
     const auto& node = g_setup->m_node;
     auto& chainstate{static_cast<DummyChainState&>(node.chainman->ActiveChainstate())};
+    auto& chainman{static_cast<TestChainstateManager&>(*node.chainman)};
+    chainman.DisableNextWrite();
 
     MockTime(fuzzed_data_provider, chainstate);
 
@@ -390,6 +414,8 @@ FUZZ_TARGET(tx_package_eval, .init = initialize_tx_pool)
     MockedTxPool& tx_pool = *static_cast<MockedTxPool*>(tx_pool_.get());
 
     chainstate.SetMempool(&tx_pool);
+
+    bool valid_package{false};
 
     LIMITED_WHILE (fuzzed_data_provider.remaining_bytes() > 0, 300) {
         Assert(!mempool_outpoints.empty());
@@ -436,7 +462,7 @@ FUZZ_TARGET(tx_package_eval, .init = initialize_tx_pool)
                     in.prevout = outpoint;
                     in.nSequence = sequence;
                     in.scriptSig = script_sig;
-                    in.scriptWitness.stack = script_wit_stack;
+                    in.scriptWitness = CScriptWitness{script_wit_stack};
 
                     tx_mut.vin.push_back(in);
                 }
@@ -517,6 +543,7 @@ FUZZ_TARGET(tx_package_eval, .init = initialize_tx_pool)
 
         const auto result_package = WITH_LOCK(::cs_main,
                                     return ProcessNewPackage(chainstate, tx_pool, txs, /*test_accept=*/single_submit, client_maxfeerate));
+        valid_package |= result_package.m_state.IsValid();
 
         // Always set bypass_limits to false because it is not supported in ProcessNewPackage and
         // can be a source of divergence.
@@ -557,5 +584,6 @@ FUZZ_TARGET(tx_package_eval, .init = initialize_tx_pool)
     node.validation_signals->UnregisterSharedValidationInterface(outpoints_updater);
 
     WITH_LOCK(::cs_main, tx_pool.check(chainstate.CoinsTip(), chainstate.m_chain.Height() + 1));
+    ObserveReachabilityGoal(valid_package, TX_PACKAGE_EVAL_PROCESSES_VALID_PACKAGE);
 }
 } // namespace

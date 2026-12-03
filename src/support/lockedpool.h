@@ -131,11 +131,11 @@ public:
      * allocation and deallocation overhead. Setting it too high allocates
      * more locked memory from the OS than strictly necessary.
      */
-    static const size_t ARENA_SIZE = 256*1024;
+    static constexpr size_t ARENA_SIZE{256*1024};
     /** Chunk alignment. Another compromise. Setting this too high will waste
      * memory, setting it too low will facilitate fragmentation.
      */
-    static const size_t ARENA_ALIGN = 16;
+    static constexpr size_t ARENA_ALIGN{16};
 
     /** Callback when allocation succeeds but locking fails.
      */
@@ -152,7 +152,7 @@ public:
         size_t chunks_free;
     };
 
-    /** Create a new LockedPool. This takes ownership of the MemoryPageLocker,
+    /** Create a new LockedPool. This takes ownership of the LockedPageAllocator,
      * you can only instantiate this with LockedPool(std::move(...)).
      *
      * The second argument is an optional callback when locking a newly allocated arena failed.

@@ -2,9 +2,9 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-/**
- * Functionality for communicating with Tor.
- */
+//! @file
+//! @brief Functionality for communicating with Tor.
+
 #ifndef BITCOIN_TORCONTROL_H
 #define BITCOIN_TORCONTROL_H
 
@@ -21,15 +21,15 @@
 #include <thread>
 #include <vector>
 
-constexpr uint16_t DEFAULT_TOR_SOCKS_PORT{9050};
-constexpr int DEFAULT_TOR_CONTROL_PORT = 9051;
+inline constexpr uint16_t DEFAULT_TOR_SOCKS_PORT{9050};
+inline constexpr int DEFAULT_TOR_CONTROL_PORT = 9051;
 extern const std::string DEFAULT_TOR_CONTROL;
-static const bool DEFAULT_LISTEN_ONION = true;
+inline constexpr bool DEFAULT_LISTEN_ONION = true;
 
 /** Tor control reply code. Ref: https://spec.torproject.org/control-spec/replies.html */
-constexpr int TOR_REPLY_OK{250};
-constexpr int TOR_REPLY_UNRECOGNIZED{510};
-constexpr int TOR_REPLY_SYNTAX_ERROR{512}; //!< Syntax error in command argument
+inline constexpr int TOR_REPLY_OK{250};
+inline constexpr int TOR_REPLY_UNRECOGNIZED{510};
+inline constexpr int TOR_REPLY_SYNTAX_ERROR{512}; //!< Syntax error in command argument
 
 CService DefaultOnionServiceTarget(uint16_t port);
 
@@ -65,9 +65,10 @@ public:
     /**
      * Connect to a Tor control port.
      * tor_control_center is address of the form host:port.
+     * If tor_control_configured is true, the first connection failure is logged as a warning.
      * Return true on success.
      */
-    bool Connect(const std::string& tor_control_center);
+    bool Connect(const std::string& tor_control_center, bool tor_control_configured);
 
     /**
      * Disconnect from Tor control port.
@@ -109,7 +110,7 @@ private:
     /** Response handlers */
     std::deque<ReplyHandlerCB> m_reply_handlers;
     /** Buffer for incoming data */
-    std::vector<std::byte> m_recv_buffer;
+    std::string m_recv_buffer;
     /** Process complete lines from the receive buffer */
     bool ProcessBuffer();
 };
@@ -122,7 +123,7 @@ private:
 class TorController
 {
 public:
-    TorController(const std::string& tor_control_center, const CService& target);
+    TorController(const std::string& tor_control_center, const CService& target, bool tor_control_configured);
     TorController() : m_conn(m_interrupt) {
         // Used for testing only.
     }
@@ -140,9 +141,10 @@ private:
     CThreadInterrupt m_interrupt;
     std::thread m_thread;
     const std::string m_tor_control_center;
+    /** Whether Tor control was explicitly configured by the user */
+    const bool m_tor_control_configured{false};
     TorControlConnection m_conn;
     std::string m_private_key;
-    std::string m_service_id;
     std::atomic<bool> m_reconnect;
     std::chrono::duration<double> m_reconnect_timeout;
     CService m_service;

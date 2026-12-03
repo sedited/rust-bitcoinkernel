@@ -38,7 +38,6 @@ public:
     bool addView(WalletView* walletView);
     void setCurrentWallet(WalletModel* wallet_model);
     void removeWallet(WalletModel* wallet_model);
-    void removeAllWallets();
 
     bool handlePaymentRequest(const SendCoinsRecipient& recipient);
 
@@ -66,7 +65,7 @@ public:
     WalletView* currentWalletView() const;
     WalletModel* currentWalletModel() const;
 
-public Q_SLOTS:
+public Q_SLOTS: // NOLINT(readability-redundant-access-specifiers)
     /** Switch to overview (home) page */
     void gotoOverviewPage();
     /** Switch to history (transactions) page */

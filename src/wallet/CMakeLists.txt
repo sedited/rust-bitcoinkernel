@@ -14,9 +14,11 @@ add_library(bitcoin_wallet STATIC EXCLUDE_FROM_ALL
   external_signer_scriptpubkeyman.cpp
   feebumper.cpp
   fees.cpp
+  imports.cpp
   interfaces.cpp
+  legacybdb.cpp
   load.cpp
-  migrate.cpp
+  migration.cpp
   receive.cpp
   rpc/addresses.cpp
   rpc/backup.cpp
@@ -27,6 +29,7 @@ add_library(bitcoin_wallet STATIC EXCLUDE_FROM_ALL
   rpc/transactions.cpp
   rpc/util.cpp
   rpc/wallet.cpp
+  scan.cpp
   scriptpubkeyman.cpp
   spend.cpp
   sqlite.cpp
