@@ -26,7 +26,6 @@
 #include <string>
 #include <vector>
 
-using http_bitcoin::HTTPRequest;
 using util::SplitString;
 using util::TrimStringView;
 
@@ -41,10 +40,12 @@ static bool g_rpc_whitelist_default = false;
 
 static UniValue JSONErrorReply(UniValue objError, const JSONRPCRequest& jreq, HTTPStatusCode& nStatus)
 {
-    // HTTP errors should never be returned if JSON-RPC v2 was requested. This
-    // function should only be called when a v1 request fails or when a request
-    // cannot be parsed, so the version is unknown.
-    Assume(jreq.m_json_version != JSONRPCVersion::V2);
+    // A request known to be JSON-RPC 2.0 gets the error in the reply with HTTP OK
+    // HTTP error statuses are only returned for 1.x requests and requests whose version is unknown.
+    if (jreq.m_json_version == JSONRPCVersion::V2) {
+        nStatus = HTTP_OK;
+        return JSONRPCReplyObj(NullUniValue, std::move(objError), jreq.id, jreq.m_json_version);
+    }
 
     // Send error reply from json-rpc error object
     nStatus = HTTP_INTERNAL_SERVER_ERROR;
@@ -158,15 +159,19 @@ UniValue ExecuteHTTPRPC(const UniValue& valRequest, JSONRPCRequest& jreq, HTTPSt
                 // Batches never throw HTTP errors, they are always just included
                 // in "HTTP OK" responses. Notifications never get any response.
                 UniValue response;
+                // Each element gets its own copy of the unparsed request, so
+                // that nothing parsed from one element ends up in the reply to
+                // the next
+                JSONRPCRequest elem_jreq{jreq};
                 try {
-                    jreq.parse(valRequest[i]);
-                    response = JSONRPCExec(jreq, /*catch_errors=*/true);
+                    elem_jreq.parse(valRequest[i]);
+                    response = JSONRPCExec(elem_jreq, /*catch_errors=*/true);
                 } catch (UniValue& e) {
-                    response = JSONRPCReplyObj(NullUniValue, std::move(e), jreq.id, jreq.m_json_version);
+                    response = JSONRPCReplyObj(NullUniValue, std::move(e), elem_jreq.id, elem_jreq.m_json_version);
                 } catch (const std::exception& e) {
-                    response = JSONRPCReplyObj(NullUniValue, JSONRPCError(RPC_PARSE_ERROR, e.what()), jreq.id, jreq.m_json_version);
+                    response = JSONRPCReplyObj(NullUniValue, JSONRPCError(RPC_PARSE_ERROR, e.what()), elem_jreq.id, elem_jreq.m_json_version);
                 }
-                if (!jreq.IsNotification()) {
+                if (!elem_jreq.IsNotification()) {
                     reply.push_back(std::move(response));
                 }
             }
@@ -202,8 +207,8 @@ static void HTTPReq_JSONRPC(const std::any& context, HTTPRequest* req)
         return;
     }
     // Check authorization
-    std::pair<bool, std::string> authHeader = req->GetHeader("authorization");
-    if (!authHeader.first) {
+    std::optional<std::string> auth_header = req->GetHeader("authorization");
+    if (!auth_header) {
         req->WriteHeader("WWW-Authenticate", WWW_AUTH_HEADER_DATA);
         req->WriteReply(HTTP_UNAUTHORIZED);
         return;
@@ -213,7 +218,7 @@ static void HTTPReq_JSONRPC(const std::any& context, HTTPRequest* req)
     jreq.context = context;
     jreq.peerAddr = req->GetPeer().ToStringAddrPort();
     jreq.URI = req->GetURI();
-    if (!RPCAuthorized(authHeader.second, jreq.authUser)) {
+    if (!RPCAuthorized(*auth_header, jreq.authUser)) {
         LogWarning("ThreadRPCServer incorrect password attempt from %s", jreq.peerAddr);
 
         /* Deter brute-forcing

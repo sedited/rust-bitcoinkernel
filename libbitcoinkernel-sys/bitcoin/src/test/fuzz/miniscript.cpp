@@ -2,20 +2,25 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <script/miniscript.h>
+
 #include <core_io.h>
 #include <hash.h>
 #include <key.h>
-#include <script/miniscript.h>
 #include <script/script.h>
 #include <script/signingprovider.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
 #include <test/fuzz/util/descriptor.h>
+#include <util/check.h>
 #include <util/strencodings.h>
 
 #include <algorithm>
+#include <limits>
+#include <map>
 #include <optional>
+#include <vector>
 
 namespace {
 
@@ -366,7 +371,7 @@ std::vector<unsigned char> ConsumeHash160(FuzzedDataProvider& provider) {
 
 std::optional<uint32_t> ConsumeTimeLock(FuzzedDataProvider& provider) {
     const uint32_t k = provider.ConsumeIntegral<uint32_t>();
-    if (k == 0 || k >= 0x80000000) return {};
+    if (k == 0 || k > std::numeric_limits<int32_t>::max()) return {};
     return k;
 }
 
@@ -695,13 +700,7 @@ struct SmartInfo
             if (useful_types.size() == set_size) break;
         }
         // Remove all rules that construct uninteresting types.
-        for (auto type_it = table.begin(); type_it != table.end();) {
-            if (!useful_types.contains(type_it->first)) {
-                type_it = table.erase(type_it);
-            } else {
-                ++type_it;
-            }
-        }
+        std::erase_if(table, [&](const auto& entry) { return !useful_types.contains(entry.first); });
 
         /* Find which types are constructible. A type is constructible if there is a leaf
          * node recipe for constructing it, or a recipe whose subnodes are all constructible.
@@ -731,10 +730,9 @@ struct SmartInfo
         }
         for (auto type_it = table.begin(); type_it != table.end();) {
             // Remove all recipes which involve non-constructible types.
-            type_it->second.erase(std::remove_if(type_it->second.begin(), type_it->second.end(),
-                [&](const recipe& rec) {
-                    return !std::all_of(rec.second.begin(), rec.second.end(), known_constructible);
-                }), type_it->second.end());
+            std::erase_if(type_it->second, [&](const recipe& rec) {
+                return !std::all_of(rec.second.begin(), rec.second.end(), known_constructible);
+            });
             // Delete types entirely which have no recipes left.
             if (type_it->second.empty()) {
                 type_it = table.erase(type_it);
@@ -797,7 +795,7 @@ std::optional<NodeInfo> ConsumeNodeSmart(MsCtx script_ctx, FuzzedDataProvider& p
         }
         case Fragment::OLDER:
         case Fragment::AFTER:
-            return {{frag, provider.ConsumeIntegralInRange<uint32_t>(1, 0x7FFFFFF)}};
+            return {{frag, provider.ConsumeIntegralInRange<uint32_t>(1, std::numeric_limits<int32_t>::max())}};
         case Fragment::SHA256:
             return {{frag, PickValue(provider, TEST_DATA.sha256)}};
         case Fragment::HASH256:
@@ -839,7 +837,7 @@ std::optional<NodeInfo> ConsumeNodeSmart(MsCtx script_ctx, FuzzedDataProvider& p
         }
     }
 
-    assert(false);
+    AssertUnreachable();
 }
 
 /**
@@ -1018,12 +1016,12 @@ CScript ScriptPubKey(MsCtx ctx, const CScript& script, TaprootBuilder& builder)
 }
 
 //! Fill the witness with the data additional to the script satisfaction.
-void SatisfactionToWitness(MsCtx ctx, CScriptWitness& witness, const CScript& script, TaprootBuilder& builder) {
+void SatisfactionToWitness(MsCtx ctx, std::vector<std::vector<unsigned char>>& stack, const CScript& script, TaprootBuilder& builder) {
     // For P2WSH, it's only the witness script.
-    witness.stack.emplace_back(script.begin(), script.end());
+    stack.emplace_back(script.begin(), script.end());
     if (!miniscript::IsTapscript(ctx)) return;
     // For Tapscript we also need the control block.
-    witness.stack.push_back(*builder.GetSpendData().scripts.begin()->second.begin());
+    stack.push_back(*builder.GetSpendData().scripts.begin()->second.begin());
 }
 
 /** Perform various applicable tests on a miniscript Node. */
@@ -1064,7 +1062,7 @@ void TestNode(const MsCtx script_ctx, const std::optional<Node>& node, FuzzedDat
 
     // Optionally pad the script or the witness in order to increase the sensitivity of the tests of
     // the resources limits logic.
-    CScriptWitness witness_mal, witness_nonmal;
+    std::vector<std::vector<unsigned char>> witness_mal, witness_nonmal;
     if (provider.ConsumeBool()) {
         // Under P2WSH, optionally pad the script with OP_NOPs to max op the ops limit of the constructed script.
         // This makes the script obviously not actually miniscript-compatible anymore, but the
@@ -1089,8 +1087,8 @@ void TestNode(const MsCtx script_ctx, const std::optional<Node>& node, FuzzedDat
         const auto node_exec_ss{node->GetExecStackSize()};
         if (miniscript::IsTapscript(script_ctx) && node_exec_ss && *node_exec_ss < MAX_STACK_SIZE) {
             unsigned add{(unsigned)MAX_STACK_SIZE - *node_exec_ss};
-            witness_mal.stack.resize(add);
-            witness_nonmal.stack.resize(add);
+            witness_mal.resize(add);
+            witness_nonmal.resize(add);
             script.reserve(add);
             for (unsigned i = 0; i < add; ++i) script.push_back(OP_NIP);
         }
@@ -1124,10 +1122,11 @@ void TestNode(const MsCtx script_ctx, const std::optional<Node>& node, FuzzedDat
         assert(wit_size <= *node->GetWitnessSize());
 
         // Test non-malleable satisfaction.
-        witness_nonmal.stack.insert(witness_nonmal.stack.end(), std::make_move_iterator(stack_nonmal.begin()), std::make_move_iterator(stack_nonmal.end()));
+        witness_nonmal.insert(witness_nonmal.end(), std::make_move_iterator(stack_nonmal.begin()), std::make_move_iterator(stack_nonmal.end()));
         SatisfactionToWitness(script_ctx, witness_nonmal, script, builder);
         ScriptError serror;
-        bool res = VerifyScript(DUMMY_SCRIPTSIG, script_pubkey, &witness_nonmal, STANDARD_SCRIPT_VERIFY_FLAGS, CHECKER_CTX, &serror);
+        const CScriptWitness witness{witness_nonmal};
+        bool res = VerifyScript(DUMMY_SCRIPTSIG, script_pubkey, &witness, STANDARD_SCRIPT_VERIFY_FLAGS, CHECKER_CTX, &serror);
         // Non-malleable satisfactions are guaranteed to be valid if ValidSatisfactions().
         if (node->ValidSatisfactions()) assert(res);
         // More detailed: non-malleable satisfactions must be valid, or could fail with ops count error (if CheckOpsLimit failed),
@@ -1137,12 +1136,13 @@ void TestNode(const MsCtx script_ctx, const std::optional<Node>& node, FuzzedDat
                (!node->CheckStackSize() && serror == ScriptError::SCRIPT_ERR_STACK_SIZE));
     }
 
-    if (mal_success && (!nonmal_success || witness_mal.stack != witness_nonmal.stack)) {
+    if (mal_success && (!nonmal_success || witness_mal != witness_nonmal)) {
         // Test malleable satisfaction only if it's different from the non-malleable one.
-        witness_mal.stack.insert(witness_mal.stack.end(), std::make_move_iterator(stack_mal.begin()), std::make_move_iterator(stack_mal.end()));
+        witness_mal.insert(witness_mal.end(), std::make_move_iterator(stack_mal.begin()), std::make_move_iterator(stack_mal.end()));
         SatisfactionToWitness(script_ctx, witness_mal, script, builder);
         ScriptError serror;
-        bool res = VerifyScript(DUMMY_SCRIPTSIG, script_pubkey, &witness_mal, STANDARD_SCRIPT_VERIFY_FLAGS, CHECKER_CTX, &serror);
+        const CScriptWitness witness{witness_mal};
+        bool res = VerifyScript(DUMMY_SCRIPTSIG, script_pubkey, &witness, STANDARD_SCRIPT_VERIFY_FLAGS, CHECKER_CTX, &serror);
         // Malleable satisfactions are not guaranteed to be valid under any conditions, but they can only
         // fail due to stack or ops limits.
         assert(res || serror == ScriptError::SCRIPT_ERR_OP_COUNT || serror == ScriptError::SCRIPT_ERR_STACK_SIZE);
@@ -1185,9 +1185,8 @@ void TestNode(const MsCtx script_ctx, const std::optional<Node>& node, FuzzedDat
         case Fragment::HASH160:
             return TEST_DATA.hash160_preimages.contains(node.Data());
         default:
-            assert(false);
+            AssertUnreachable();
         }
-        return false;
     });
     assert(mal_success == satisfiable);
 }

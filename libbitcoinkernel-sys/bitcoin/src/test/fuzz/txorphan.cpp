@@ -173,11 +173,13 @@ FUZZ_TARGET(txorphan, .init = initialize_orphanage)
                     {
                         auto bytes_from_peer_before{orphanage->UsageByPeer(peer_id)};
                         Assert(have_tx == orphanage->EraseTx(tx->GetWitnessHash()));
-                        // After EraseTx, the orphanage may trim itself, so all peers' usage may have gone up or down.
-                        if (have_tx) {
-                            if (!have_tx_and_peer) {
-                                Assert(orphanage->UsageByPeer(peer_id) == bytes_from_peer_before);
-                            }
+                        // After EraseTx, the orphanage may trim itself, so any peer's usage may decrease.
+                        if (!have_tx) {
+                            Assert(orphanage->UsageByPeer(peer_id) == bytes_from_peer_before);
+                        } else if (have_tx_and_peer) {
+                            Assert(orphanage->UsageByPeer(peer_id) <= bytes_from_peer_before - tx_weight);
+                        } else {
+                            Assert(orphanage->UsageByPeer(peer_id) <= bytes_from_peer_before);
                         }
                     }
                     have_tx = orphanage->HaveTx(tx->GetWitnessHash());
@@ -453,10 +455,9 @@ FUZZ_TARGET(txorphanage_sim)
         while (wtxids.contains(CTransaction(tx).GetWitnessHash()) || rng.randrange(4) == 0) {
             auto& input = tx.vin[rng.randrange(tx.vin.size())];
             if (rng.randbool()) {
-                input.scriptWitness.stack.resize(1);
-                input.scriptWitness.stack[0].resize(rng.randrange(100));
+                input.scriptWitness = CScriptWitness{{std::vector<unsigned char>(rng.randrange(100))}};
             } else {
-                input.scriptWitness.stack.resize(0);
+                input.scriptWitness = {};
             }
         }
         // Convert to CTransactionRef.

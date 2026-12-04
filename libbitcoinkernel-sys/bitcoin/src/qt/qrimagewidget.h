@@ -9,12 +9,12 @@
 #include <QLabel>
 
 /* Maximum allowed URI length */
-static const int MAX_URI_LENGTH = 255;
+inline constexpr int MAX_URI_LENGTH = 255;
 
 /* Size of exported QR Code image */
-static constexpr int QR_IMAGE_SIZE = 300;
-static constexpr int QR_IMAGE_TEXT_MARGIN = 10;
-static constexpr int QR_IMAGE_MARGIN = 2 * QR_IMAGE_TEXT_MARGIN;
+inline constexpr int QR_IMAGE_SIZE = 300;
+inline constexpr int QR_IMAGE_TEXT_MARGIN = 10;
+inline constexpr int QR_IMAGE_MARGIN = 2 * QR_IMAGE_TEXT_MARGIN;
 
 QT_BEGIN_NAMESPACE
 class QMenu;
@@ -32,7 +32,7 @@ public:
     bool setQR(const QString& data, const QString& text = "");
     QImage exportImage();
 
-public Q_SLOTS:
+public Q_SLOTS: // NOLINT(readability-redundant-access-specifiers)
     void saveImage();
     void copyImage();
 

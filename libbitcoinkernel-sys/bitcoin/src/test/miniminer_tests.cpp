@@ -22,18 +22,13 @@ const CAmount high_fee{CENT/10}; // 100_000 ṩ
 
 static inline CTransactionRef make_tx(const std::vector<COutPoint>& inputs, size_t num_outputs)
 {
-    CMutableTransaction tx = CMutableTransaction();
-    tx.vin.resize(inputs.size());
-    tx.vout.resize(num_outputs);
-    for (size_t i = 0; i < inputs.size(); ++i) {
-        tx.vin[i].prevout = inputs[i];
+    CMutableTransaction tx;
+    for (const auto& input : inputs) {
+        tx.vin.emplace_back(input);
     }
-    for (size_t i = 0; i < num_outputs; ++i) {
-        tx.vout[i].scriptPubKey = CScript() << OP_11 << OP_EQUAL;
-        // The actual input and output values of these transactions don't really
-        // matter, since all accounting will use the entries' cached fees.
-        tx.vout[i].nValue = COIN;
-    }
+    // The actual input and output values of these transactions don't really
+    // matter, since all accounting will use the entries' cached fees.
+    tx.vout.assign(num_outputs, CTxOut{COIN, CScript{} << OP_11 << OP_EQUAL});
     return MakeTransactionRef(tx);
 }
 
@@ -618,7 +613,7 @@ BOOST_FIXTURE_TEST_CASE(calculate_cluster, TestChain100Setup)
     CTxMemPool::setEntries cluster_500tx_set{cluster_500tx.begin(), cluster_500tx.end()};
     BOOST_CHECK_EQUAL(cluster_500tx.size(), cluster_500tx_set.size());
     const auto vec_iters_500 = pool.GetIterVec(chain_txids);
-    for (const auto& iter : vec_iters_500) BOOST_CHECK(cluster_500tx_set.count(iter));
+    for (const auto& iter : vec_iters_500) BOOST_CHECK(cluster_500tx_set.contains(iter));
 
     // GatherClusters stops at 500 transactions.
     const auto tx_501 = make_tx({COutPoint{lasttx->GetHash(), 0}}, /*num_outputs=*/1);
@@ -651,7 +646,7 @@ BOOST_FIXTURE_TEST_CASE(calculate_cluster, TestChain100Setup)
         BOOST_CHECK_EQUAL(cluster.size(), zigzag_txids.size());
         CTxMemPool::setEntries clusterset{cluster.begin(), cluster.end()};
         BOOST_CHECK_EQUAL(cluster.size(), clusterset.size());
-        for (const auto& iter : vec_iters_zigzag) BOOST_CHECK(clusterset.count(iter));
+        for (const auto& iter : vec_iters_zigzag) BOOST_CHECK(clusterset.contains(iter));
     }
 }
 

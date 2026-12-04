@@ -2,11 +2,13 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <wallet/coincontrol.h>
+
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
 #include <test/util/setup_common.h>
-#include <wallet/coincontrol.h>
+#include <util/check.h>
 #include <wallet/test/util.h>
 
 namespace wallet {
@@ -129,8 +131,8 @@ FUZZ_TARGET(coincontrol, .init = initialize_coincontrol)
                 const CScriptWitness script_wit{ConsumeScriptWitness(fuzzed_data_provider)};
                 input.SetScriptWitness(script_wit);
                 assert(input.HasScripts());
-                assert(input.GetScripts().second->stack == script_wit.stack);
-                assert(coin_control.GetScripts(out_point).second->stack == script_wit.stack);
+                assert(*input.GetScripts().second == script_wit);
+                assert(*coin_control.GetScripts(out_point).second == script_wit);
             },
             [&] {
                 auto& input = coin_control.Select(out_point);

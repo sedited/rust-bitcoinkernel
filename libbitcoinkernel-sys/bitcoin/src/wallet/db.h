@@ -10,8 +10,8 @@
 #include <streams.h>
 #include <support/allocators/secure.h>
 #include <util/fs.h>
+#include <util/result.h>
 
-#include <atomic>
 #include <memory>
 #include <optional>
 #include <string>
@@ -136,9 +136,6 @@ public:
     /** Open the database if it is not already opened. */
     virtual void Open() = 0;
 
-    //! Counts the number of active database users to be sure that the database is not closed while someone is using it
-    std::atomic<int> m_refcount{0};
-
     /** Rewrite the entire database on disk
      */
     virtual bool Rewrite() = 0;
@@ -162,6 +159,9 @@ public:
 
     /** Make a DatabaseBatch connected to this database */
     virtual std::unique_ptr<DatabaseBatch> MakeBatch() = 0;
+
+    /** Close the database and erase all its files */
+    util::Result<void> Erase();
 };
 
 enum class DatabaseFormat {
@@ -179,8 +179,6 @@ struct DatabaseOptions {
     // Specialized options. Not every option is supported by every backend.
     bool verify = true;             //!< Check data integrity on load.
     bool use_unsafe_sync = false;   //!< Disable file sync for faster performance.
-    bool use_shared_memory = false; //!< Let other processes access the database.
-    int64_t max_log_mb = 100;       //!< Max log size to allow before consolidating.
 };
 
 enum class DatabaseStatus {
@@ -204,6 +202,15 @@ std::vector<std::pair<fs::path, std::string>> ListDatabases(const fs::path& path
 
 void ReadDatabaseArgs(const ArgsManager& args, DatabaseOptions& options);
 std::unique_ptr<WalletDatabase> MakeDatabase(const fs::path& path, const DatabaseOptions& options, DatabaseStatus& status, bilingual_str& error);
+
+/**
+ * Move 'db' into the 'dst_path' directory by renaming its data file, and reopen it from there.
+ * 'dst_path' must be on the same filesystem as the database. An existing data file at the
+ * destination is replaced. If another file of the db, such as a leftover journal, is already
+ * at the destination, nothing is moved and an error is returned.
+ * On failure, 'db' is left closed, and a moved data file that can't be reopened is erased.
+ */
+util::Result<void> MoveDatabase(std::unique_ptr<WalletDatabase>& db, const fs::path& dst_path, DatabaseOptions& opts);
 
 fs::path BDBDataFile(const fs::path& path);
 fs::path SQLiteDataFile(const fs::path& path);

@@ -25,7 +25,6 @@
 #include <span>
 #include <tuple>
 #include <utility>
-#include <variant>
 #include <vector>
 
 class MuSig2SecNonce;
@@ -295,13 +294,11 @@ protected:
      * future wallet code can have flexibility to be more selective about what
      * transaction outputs it recognizes as payments, instead of having to treat
      * all outputs spending to keys it knows as payments. By contrast,
-     * mapScripts entries added by AddCScript(script),
-     * LearnRelatedScripts(pubkey, type), and LearnAllRelatedScripts(pubkey)
-     * calls are saved because they are all intentionally used to receive
-     * payments.
+     * mapScripts entries added by AddCScript(script) calls are saved because
+     * they are all intentionally used to receive payments.
      *
      * The FillableSigningProvider::mapScripts script map should not be confused
-     * with LegacyScriptPubKeyMan::setWatchOnly script set. The two collections
+     * with the wallet::LegacyDataSPKM::setWatchOnly script set. The two collections
      * can hold the same scripts, but they serve different purposes. The
      * setWatchOnly script set is intended to expand the set of outputs the
      * wallet considers payments. Every output with a script it contains is
@@ -325,9 +322,8 @@ public:
     virtual bool HaveKey(const CKeyID &address) const override;
     virtual std::set<CKeyID> GetKeys() const;
     virtual bool GetKey(const CKeyID &address, CKey &keyOut) const override;
-    virtual bool AddCScript(const CScript& redeemScript);
+    [[nodiscard]] virtual bool AddCScript(const CScript& redeemScript);
     virtual bool HaveCScript(const CScriptID &hash) const override;
-    virtual std::set<CScriptID> GetCScripts() const;
     virtual bool GetCScript(const CScriptID &hash, CScript& redeemScriptOut) const override;
 };
 

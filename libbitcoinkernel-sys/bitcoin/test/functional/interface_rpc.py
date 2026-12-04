@@ -8,10 +8,9 @@ import json
 import os
 from dataclasses import dataclass
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal, assert_greater_than_or_equal
+from test_framework.util import JSONRPCException, assert_equal, assert_greater_than_or_equal
 from threading import Thread
 from typing import Optional
-import subprocess
 
 
 RPC_INVALID_PARAMETER      = -8
@@ -45,7 +44,7 @@ def format_request(options, idx, fields):
 
 
 def format_response(options, idx, fields):
-    if options.version == 2 and options.notification:
+    if options.version == 2 and options.notification and options.response_fields is None:
         return None
     response = {}
     if not options.notification:
@@ -83,8 +82,8 @@ def test_work_queue_getblock(node, got_exceeded_error):
     while not got_exceeded_error:
         try:
             node.cli("waitfornewblock", "500").send_cli()
-        except subprocess.CalledProcessError as e:
-            assert_equal(e.output, 'error: Server response: Work queue depth exceeded\n')
+        except JSONRPCException as e:
+            assert_equal(e.error["message"], "non-JSON HTTP response with '503 Service Unavailable' from server: Work queue depth exceeded")
             got_exceeded_error.append(True)
 
 
@@ -153,8 +152,10 @@ class RPCInterfaceTest(BitcoinTestFramework):
         self.log.info("Testing JSON-RPC 2.0 batch with notifications...")
         self.test_batch_request(lambda idx: BatchOptions(version=2, notification=idx < 2))
 
-        self.log.info("Testing JSON-RPC 2.0 batch of ALL notifications...")
-        self.test_batch_request(lambda idx: BatchOptions(version=2, notification=True))
+        self.log.info("Testing JSON-RPC 2.0 batch of requests without ids...")
+        # The request with no method (index 4) is invalid, so it is not a
+        # notification, and gets an error reply with "id": null.
+        self.test_batch_request(lambda idx: BatchOptions(version=2, notification=True, response_fields={"id": None} if idx == 4 else None))
 
         # JSONRPC 1.1 does not support batch requests, but test them for backwards compatibility.
         self.log.info("Testing nonstandard JSON-RPC 1.1 batch request...")
@@ -176,6 +177,23 @@ class RPCInterfaceTest(BitcoinTestFramework):
         self.test_batch_request(lambda idx: BatchOptions(
             request_fields={"jsonrpc": "2.1"},
             response_fields={"result": None, "error": {"code": RPC_INVALID_REQUEST, "message": "JSON-RPC version not supported"}}))
+
+    def test_batch_invalid_element_reply(self):
+        self.log.info("Testing that an invalid batch element does not reuse the id or version of the previous one...")
+
+        response, status = send_json_rpc(self.nodes[0], [{"jsonrpc": "2.0", "method": "getblockcount", "id": "X"}, "not an object"])
+        assert_equal(status, 200)
+        assert_equal(response, [
+            {"jsonrpc": "2.0", "result": 0, "id": "X"},
+            {"result": None, "error": {"code": RPC_INVALID_REQUEST, "message": "Invalid Request object"}, "id": None},
+        ])
+
+        # The error is not dropped as if it were the reply to the notification before it
+        response, status = send_json_rpc(self.nodes[0], [{"jsonrpc": "2.0", "method": "getblockcount"}, "not an object"])
+        assert_equal(status, 200)
+        assert_equal(response, [
+            {"result": None, "error": {"code": RPC_INVALID_REQUEST, "message": "Invalid Request object"}, "id": None},
+        ])
 
     def test_http_status_codes(self):
         self.log.info("Testing HTTP status codes for JSON-RPC 1.1 requests...")
@@ -226,6 +244,32 @@ class RPCInterfaceTest(BitcoinTestFramework):
         # Sanity check: command was not executed
         assert_equal(block_count + 1, self.nodes[0].getblockcount())
 
+        self.log.info("Testing error handling of requests with malformed body")
+        cases = [
+            ({},                                       "Missing method"),
+            ({"method": 1},                            "Method must be a string"),
+            ({"method": "getblockcount", "params": 1}, "Params must be an array or object"),
+        ]
+        self.log.info("... JSONRPC 1.1 expects HTTP error codes")
+        for request, message in cases:
+            response, status = send_json_rpc(self.nodes[0], request)
+            assert_equal(response, {"result": None, "error": {"code": RPC_INVALID_REQUEST, "message": message}})
+            assert_equal(status, 400)
+        self.log.info("... JSONRPC 2.0 expects HTTP 200 with error message in response")
+        for request, message in cases:
+            for notification in [True, False]:
+                body = {"jsonrpc": "2.0", **request}
+                if not notification:
+                    body["id"] = "1"
+                response, status = send_json_rpc(self.nodes[0], body)
+                expected = {"jsonrpc": "2.0", "error": {"code": RPC_INVALID_REQUEST, "message": message}}
+                if notification:
+                    expected["id"] = None
+                else:
+                    expected["id"] = "1"
+                assert_equal(response, expected)
+                assert_equal(status, 200)
+
     def test_work_queue_exceeded(self):
         self.log.info("Testing work queue exceeded...")
         self.restart_node(0, ['-rpcworkqueue=1', '-rpcthreads=1'])
@@ -241,6 +285,7 @@ class RPCInterfaceTest(BitcoinTestFramework):
     def run_test(self):
         self.test_getrpcinfo()
         self.test_batch_requests()
+        self.test_batch_invalid_element_reply()
         self.test_http_status_codes()
         self.test_work_queue_exceeded()
 

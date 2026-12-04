@@ -14,10 +14,10 @@ use std::fs;
 use std::process::{Command, ExitCode};
 
 use lint_cpp::{
-    lint_boost_assert, lint_includes_build_config, lint_remove_all, lint_rpc_assert,
-    lint_std_filesystem,
+    lint_assert_falsy, lint_boost_assert, lint_includes_build_config, lint_remove_all,
+    lint_rpc_assert, lint_std_filesystem,
 };
-use lint_docs::{lint_doc_args, lint_doc_release_note_snippets, lint_markdown};
+use lint_docs::{lint_copyright_doc, lint_doc_args, lint_doc_release_note_snippets, lint_markdown};
 use lint_py::{lint_py_lint, lint_rmtree};
 use lint_repo_hygiene::{lint_scripted_diff, lint_subtree};
 use lint_text_format::{
@@ -33,6 +33,11 @@ struct Linter {
 
 fn get_linter_list() -> Vec<&'static Linter> {
     vec![
+        &Linter {
+            description: "Check that files contain the copyright header.",
+            name: "copyright_doc",
+            lint_fn: lint_copyright_doc,
+        },
         &Linter {
             description: "Check that all command line arguments are documented.",
             name: "doc",
@@ -74,12 +79,17 @@ fn get_linter_list() -> Vec<&'static Linter> {
             lint_fn: lint_rpc_assert
         },
         &Linter {
+            description: "Check that assertions with falsy literal values are not used",
+            name: "assert_falsy",
+            lint_fn: lint_assert_falsy
+        },
+        &Linter {
             description: "Check that boost assertions are not used",
             name: "boost_assert",
             lint_fn: lint_boost_assert
         },
         &Linter {
-            description: "Check that release note snippets are in the right folder",
+            description: "Check the location and PR references of release note snippets",
             name: "doc_release_note_snippets",
             lint_fn: lint_doc_release_note_snippets
         },

@@ -10,7 +10,7 @@
 #include <QWidget>
 
 //! The required delta of headers to the estimated number of available headers until we show the IBD progress
-static constexpr int HEADER_HEIGHT_DELTA_SYNC = 24;
+inline constexpr int HEADER_HEIGHT_DELTA_SYNC = 24;
 
 namespace Ui {
     class ModalOverlay;
@@ -32,7 +32,7 @@ public:
     void showHide(bool hide = false, bool userRequested = false);
     bool isLayerVisible() const { return layerIsVisible; }
 
-public Q_SLOTS:
+public Q_SLOTS: // NOLINT(readability-redundant-access-specifiers)
     void toggleVisibility();
     void closeClicked();
 

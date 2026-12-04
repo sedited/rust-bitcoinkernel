@@ -2,12 +2,14 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <txrequest.h>
+
 #include <crypto/common.h>
 #include <crypto/sha256.h>
 #include <crypto/siphash.h>
 #include <primitives/transaction.h>
 #include <test/fuzz/fuzz.h>
-#include <txrequest.h>
+#include <util/check.h>
 
 #include <bitset>
 #include <cstdint>
@@ -62,7 +64,7 @@ struct Initializer
  * as well.
  *
  * Check() calls the TxRequestTracker's sanity check, plus compares the
- * output of the constant accessors (Size(), CountLoad(), CountTracked())
+ * output of the constant accessors (Size(), Count(), CountInFlight(), CountCandidates())
  * with expected values.
  */
 class Tester
@@ -287,7 +289,7 @@ public:
 
     void Check()
     {
-        // Compare CountTracked and CountLoad with naive structure.
+        // Compare Count, CountInFlight and CountCandidates with naive structure.
         size_t total = 0;
         for (int peer = 0; peer < MAX_PEERS; ++peer) {
             size_t tracked = 0;
@@ -382,7 +384,7 @@ FUZZ_TARGET(txrequest)
             tester.ReceivedResponse(peer, txidnum % MAX_TXHASHES);
             break;
         default:
-            assert(false);
+            AssertUnreachable();
         }
     }
     tester.Check();
