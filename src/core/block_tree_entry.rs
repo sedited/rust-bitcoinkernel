@@ -7,8 +7,8 @@ use libbitcoinkernel_sys::{
 };
 
 use crate::{
-    core::block::{BlockHashRef, BlockHeaderRef},
-    ffi::sealed::{AsPtr, FromPtr},
+    core::block::{BlockHashRef, BlockHeader},
+    ffi::sealed::{AsPtr, FromMutPtr, FromPtr},
     ChainstateManager,
 };
 
@@ -46,8 +46,8 @@ impl<'a> BlockTreeEntry<'a> {
     }
 
     /// Returns the block header associated with this BlockTreeEntry.
-    pub fn header(&self) -> BlockHeaderRef<'_> {
-        unsafe { BlockHeaderRef::from_ptr(btck_block_tree_entry_get_block_header(self.inner)) }
+    pub fn header(&self) -> BlockHeader {
+        unsafe { BlockHeader::from_ptr(btck_block_tree_entry_get_block_header(self.inner)) }
     }
 
     /// Returns the current block hash associated with this BlockTreeEntry.

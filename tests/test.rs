@@ -770,6 +770,24 @@ mod tests {
     }
 
     #[test]
+    fn test_block_tree_entry_header() {
+        let (context, temp_dir) = testing_setup();
+
+        let chainman = setup_chainman_with_blocks(&context, &temp_dir).unwrap();
+
+        let chain = chainman.active_chain();
+
+        let mut current = Some(chain.tip());
+
+        while let Some(entry) = current {
+            let header = entry.header();
+            assert_eq!(header.hash().to_bytes(), entry.block_hash().to_bytes());
+
+            current = entry.prev();
+        }
+    }
+
+    #[test]
     fn test_block_transactions_iterator() {
         let block_data = read_block_data();
 
