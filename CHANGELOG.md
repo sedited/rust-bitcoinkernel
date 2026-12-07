@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Log` now requires `Send`, since the kernel may call it from any thread. It does not need to be `Sync`, because calls never overlap.
 - `LogCategory::All` renamed to `LogCategory::None`, following upstream. `All` selected every category when setting levels; `None` marks an entry that has no category.
 - Messages logged before the first `Logger` is created are dropped. The kernel used to buffer up to 1 MB of them and deliver them once the first `Logger` connected.
+- Native Windows builds now use clang-cl (`-T ClangCL`) instead of MSVC's `cl.exe`, following upstream, which dropped MSVC support in bitcoin/bitcoin#31507. Building on Windows now requires the "C++ Clang tools for Windows" Visual Studio component.
 
 ### Removed
 - Removed `disable_logging`, `set_logging_options`, `LoggingOptions`, `Logger::new_with_options`, `Logger::set_level_category`, `Logger::enable_category` and `Logger::disable_category`, following their removal upstream. Use `set_logging_min_level` to control verbosity.

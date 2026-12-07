@@ -72,6 +72,8 @@ struct TargetConfig {
 fn target_config() -> TargetConfig {
     match &*env::var("CARGO_CFG_TARGET_OS").unwrap() {
         "windows" => TargetConfig {
+            // Bitcoin Core only supports clang-cl for native Windows builds.
+            cmake_args: vec!["-T".into(), "ClangCL".into()],
             link_directives: vec![
                 "rustc-link-lib=bcrypt".into(),
                 "rustc-link-lib=shell32".into(),
