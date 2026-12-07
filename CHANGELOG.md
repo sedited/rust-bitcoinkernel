@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A panic in `Log::log` is caught instead of unwinding into the kernel. Unwinding out of the `extern "C"` log callback was undefined behavior before Rust 1.81 and aborted the process from 1.81 on.
+- `BlockTreeEntry::header` no longer leaks memory. The kernel returns a newly allocated header that the caller owns, but it was wrapped in a non-owning `BlockHeaderRef` and never freed. It now returns an owned `BlockHeader`, which is a breaking change to its return type.
 
 ## [0.3.2] 2026-10-06
 
