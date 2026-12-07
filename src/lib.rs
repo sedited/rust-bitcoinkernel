@@ -283,11 +283,12 @@ impl std::error::Error for KernelError {
 }
 
 pub use crate::core::{
-    verify, Block, BlockCheckFlags, BlockCheckResult, BlockHash, BlockHeader, BlockSpentOutputs,
-    BlockSpentOutputsRef, BlockTreeEntry, Coin, CoinRef, PrecomputedTransactionData, ScriptPubkey,
-    ScriptPubkeyRef, ScriptVerificationFlags, ScriptVerifyError, Transaction, TransactionRef,
-    TransactionSpentOutputs, TransactionSpentOutputsRef, TxCheckResult, TxIn, TxInRef, TxOut,
-    TxOutPoint, TxOutPointRef, TxOutRef, Txid, TxidRef, WitnessStack, WitnessStackRef,
+    verify, Block, BlockCheckFlags, BlockCheckResult, BlockHash, BlockHashRef, BlockHeader,
+    BlockHeaderRef, BlockSpentOutputs, BlockSpentOutputsRef, BlockTreeEntry, Coin, CoinRef,
+    PrecomputedTransactionData, ScriptPubkey, ScriptPubkeyRef, ScriptVerificationFlags,
+    ScriptVerifyError, Transaction, TransactionRef, TransactionSpentOutputs,
+    TransactionSpentOutputsRef, TxCheckResult, TxIn, TxInRef, TxOut, TxOutPoint, TxOutPointRef,
+    TxOutRef, Txid, TxidRef, WitnessStack, WitnessStackRef,
 };
 
 pub use crate::log::{set_logging_min_level, Log, LogCategory, LogEntry, LogLevel, Logger};

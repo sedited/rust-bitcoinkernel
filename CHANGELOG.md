@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `LogEntry`, passed to `Log::log`. It exposes the entry's message, thread name, timestamp, mock time, source location, level and category, and is valid only for the duration of the call.
 - Added `set_logging_min_level` to set the minimum level of entries delivered to loggers. Defaults to `LogLevel::Info`.
 - Added `LogLevel::Warning`, `LogLevel::Error`, `LogCategory::TxPackages` and `LogCategory::Lock`.
+- Re-exported `BlockHashRef` and `BlockHeaderRef` from the crate root, so they can be imported as `bitcoinkernel::BlockHashRef` and `bitcoinkernel::BlockHeaderRef`.
 
 ### Changed
 - `Log::log` now takes `&mut self` and a `LogEntry` instead of `&self` and a `&str`. Messages no longer carry the timestamp and other prefixes previously controlled by `LoggingOptions`; read them from the entry instead.
